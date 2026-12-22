@@ -42,6 +42,14 @@
 - 로그인하면 이 기기의 기록과 계정 기록을 합치고, 로그아웃하면 이 기기의 학습 기록을 지웁니다(설정은 남김).
 - 코드: `js/account.js` (로그인·저장), `js/learn/progress.js`의 `mergeProgress` (기록 합치기), `js/pages/profile.js` (계정 화면).
 
+## 일시정지 (꼭 알아 두기)
+
+- 무료 플랜 프로젝트는 **7일 동안 콘솔에서 개발 활동이 없으면 자동으로 일시정지**된다. 앱에서 쓰는 것은 활동으로 쳐 주지 않는 것 같다(2026-12-22 에 실제로 멈춰 있었다).
+- 멈추면 로그인·계정 저장·비밀번호 찾기·공부 알림이 모두 안 된다. 앱에는 "로그인 서버가 잠시 쉬고 있어요"라고 나오고, 학습 기록은 그 기기에 계속 저장된다.
+- 되살리기: 콘솔에서 sign-dictionary 를 열고 "Project paused" 화면의 **Restore project** 를 누른다. 데이터는 그대로 있다.
+- **멈춘 채 90일이 지나면 프로젝트와 데이터가 지워진다.** ([2026-02 공지](https://appwrite.io/changelog/entry/2026-02-20-1), [2026-06 공지](https://appwrite.io/changelog/entry/2026-06-29))
+- 확인: `curl -H "X-Appwrite-Project: 6b04e5c5003191ba7638" https://sgp.cloud.appwrite.io/v1/account` → `project_paused` 이면 멈춘 것, `general_unauthorized_scope`(401)이면 정상.
+
 ## 공부 알림 (웹 푸시)
 
 정해 둔 시간에 마스코트 수달이가 "오늘 공부할 시간이에요" 알림을 보냅니다.

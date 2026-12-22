@@ -5,7 +5,7 @@
 //  orderSign : 문장 동작 보고 단어 카드 순서 맞추기
 //  orderKo   : 한국어 문장 보고 수어 단어 카드 순서대로 배열하기
 import { h, clear, shuffle, playSound } from '../ui.js';
-import { mascot, react } from '../mascot.js';
+import { mascot, react, preloadMascot } from '../mascot.js';
 import { createViewerBlock } from '../viewer/widget.js';
 import { sentenceClip, tokenLabel, entryClip, hasOwnSign } from '../sentence/clips.js';
 
@@ -36,6 +36,7 @@ export function pickOptions(entry, list, n = 4, pool = null) {
 
 // ---------- 아래쪽 확인 바 ----------
 export function answerBar() {
+  preloadMascot('happy', 'sad', 'cheer');
   const btn = h('button.btn.primary', { type: 'button', disabled: true }, '확인');
   const msg = h('div.msg');
   const el = h('div.feedback', { role: 'region', 'aria-label': '답 확인' }, h('div.feedback-inner', msg, btn));
@@ -56,7 +57,7 @@ export function answerBar() {
     // 결과 보여주고 '계속' 누를 때까지 대기
     showResult(correct, title, detail) {
       el.className = 'feedback ' + (correct ? 'good' : 'bad');
-      const pet = mascot(correct ? 'happy' : 'sad', { size: 54 });
+      const pet = mascot(correct ? 'happy' : 'sad', { size: 68 });
       clear(msg).append(h('div.fb-row',
         pet,
         h('div', h('strong', title), detail ? h('p', detail) : null)));

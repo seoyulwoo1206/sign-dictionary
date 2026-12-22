@@ -1,6 +1,6 @@
 // 내 정보 → "수달이 키우기" 카드: 지금 단계, 다음 단계까지 남은 XP, 단계 목록. 수달이를 누르면 반응한다.
 import { h } from '../ui.js';
-import { mascot, react, petInfo, STAGES } from '../mascot.js';
+import { mascot, miniMascot, react, petInfo, STAGES } from '../mascot.js';
 
 export function petCard() {
   const info = petInfo();
@@ -21,7 +21,7 @@ export function petCard() {
     ),
     h('ol.pet-steps', { 'aria-label': '성장 단계' },
       STAGES.map((s, i) => h('li', { class: i < info.stage ? 'done' : i === info.stage ? 'now' : 'locked' },
-        i <= info.stage ? mascot('happy', { size: 52, stage: i, pet: false }) : h('span.pet-lock', { 'aria-hidden': 'true' }, '?'),
+        i <= info.stage ? miniMascot(i, 56) : h('span.pet-lock', { 'aria-hidden': 'true' }, '?'),
         h('span', i <= info.stage ? s.name : `${s.xp} XP`),
       ))),
     h('button.btn.small', { type: 'button', onclick: () => react(pet, 'love') }, '🤚 쓰다듬기'),

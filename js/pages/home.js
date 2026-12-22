@@ -5,7 +5,7 @@ import { getState, currentStreak, dueWords, GOALS, studiedToday, isEmptyProgress
 import { nextLesson } from '../learn/path.js';
 import { entryClip } from '../sentence/clips.js';
 import { createViewerBlock } from '../viewer/widget.js';
-import { mascot, petInfo } from '../mascot.js';
+import { mascot, miniMascot, petInfo } from '../mascot.js';
 
 // 수달이의 기분과 한마디 (오늘 공부했는지, 스트릭, 시간대에 따라)
 function heroMascot(streak, done, fresh) {
@@ -21,7 +21,7 @@ function heroMascot(streak, done, fresh) {
 function petChip() {
   const p = petInfo();
   return h('a.pet-chip', { href: '#/profile' },
-    mascot('happy', { size: 24, stage: p.stage, pet: false }),
+    miniMascot(p.stage, 28),
     h('span', p.name),
     p.next ? h('span.pet-chip-bar', h('i', { style: { width: p.pct + '%' } })) : null,
     h('small', p.next ? `${p.next.name}까지 ${p.toNext} XP` : '최고 단계!'));

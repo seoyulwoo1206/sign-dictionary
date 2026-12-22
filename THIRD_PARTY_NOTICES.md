@@ -22,6 +22,11 @@
   - 파일 안의 이용 조건: 재배포 허용, 수정·수정본 재배포 허용, 기업 상업 이용 허용, 누구나 아바타로 사용 가능, 저작자 표시 불필요(이 문서에 적어 둡니다).
   - 반사회적·혐오 표현에는 쓸 수 없습니다.
 
+## 마스코트 수달이 — `tools/mascot/otter.glb`, `assets/mascot/`, `icons/`
+
+- 3D 모델: **Tripo AI** (https://www.tripo3d.ai) 의 무료 플랜으로 만듦 (2026-12-22). 표정·소품·동작은 이 프로젝트에서 덧붙임.
+- 이용 조건: 무료 플랜으로 만든 모델은 **출처(Tripo AI)를 적어야** 하고, 모델의 권리는 Tripo 에 있습니다. (https://www.tripo3d.ai/product-doc/studio/getting-started/pricing-credits)
+
 ## 웹에서 불러 쓰는 라이브러리 (CDN, 저장소에는 들어 있지 않음)
 
 | 이름 | 쓰는 곳 | 라이선스 |

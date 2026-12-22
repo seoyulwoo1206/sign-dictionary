@@ -916,50 +916,10 @@ button.gloss-card:hover { border-color: color-mix(in srgb, var(--accent) 50%, va
 
 /* ---------- 마스코트 (수달이) ---------- */
 .mascot { position: relative; display: inline-block; flex-shrink: 0; line-height: 0; -webkit-tap-highlight-color: transparent; user-select: none; }
-.mascot.pettable { cursor: pointer; touch-action: manipulation; }
+.mascot { cursor: pointer; touch-action: manipulation; }
 .mascot .m-inner { display: block; width: 100%; height: 100%; transform-origin: 50% 92%; }
-.mascot svg { width: 100%; height: 100%; overflow: visible; }
-
-/* 가만히 있을 때: 숨쉬기, 눈 깜빡임, 꼬리 살랑, 머리털 흔들 */
-.mascot .m-char { transform-origin: 60px 112px; animation: m-breathe 3.2s ease-in-out infinite; }
-.mascot .m-eyes { transform-box: fill-box; transform-origin: center; animation: m-blink 4.8s infinite; }
-.mascot .m-tail { transform-origin: 76px 103px; animation: m-tail 2.6s ease-in-out infinite; }
-.mascot .m-tuft { transform-box: fill-box; transform-origin: 30% 100%; animation: m-tuft 3.2s ease-in-out infinite; }
-.mascot .m-head { transform-origin: 60px 78px; }
-.mascot .m-arm { transition: transform .25s; }
-
-/* 기분별 */
-.mascot.mood-wave .m-arm.wave { animation: m-wave 1.8s ease-in-out infinite; }
-.mascot.mood-cheer .m-char { animation: m-hop .8s cubic-bezier(.33, 0, .4, 1) infinite; }
-.mascot.mood-cheer .m-arm.up.left { animation: m-shake-l .4s ease-in-out infinite alternate; }
-.mascot.mood-cheer .m-arm.up.right { animation: m-shake-r .4s ease-in-out infinite alternate; }
-.mascot.mood-happy .m-head { animation: m-sway 2.6s ease-in-out infinite; }
-.mascot.mood-sad .m-head { transform: translateY(1.5px) rotate(-5deg); }
-.mascot.mood-think .m-head { animation: m-ponder 3.4s ease-in-out infinite; }
-.mascot.mood-sleep .m-char { animation-duration: 4s; }
-.mascot.mood-sleep .m-head { transform: rotate(5deg); }
-.mascot .m-zzz { animation: m-float 2.4s ease-in-out infinite; }
-.mascot .m-bubble { transform-box: fill-box; transform-origin: 0 50%; animation: m-snore 4s ease-in-out infinite; }
-.mascot .m-spark { transform-box: fill-box; transform-origin: center; animation: m-twinkle .9s ease-in-out infinite alternate; }
-.mascot .m-q { transform-box: fill-box; transform-origin: 50% 100%; animation: m-sway 1.6s ease-in-out infinite; }
-.mascot .m-tear { animation: m-tear 2.2s ease-in infinite; }
-.mascot .m-crown { transform-box: fill-box; transform-origin: center; animation: m-shine 3s ease-in-out infinite; }
-
-@keyframes m-breathe { 0%, 100% { transform: scale(1, 1); } 50% { transform: scale(.985, 1.025); } }
-@keyframes m-blink { 0%, 91%, 97%, 100% { transform: scaleY(1); } 94% { transform: scaleY(.08); } }
-@keyframes m-tail { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(-9deg); } }
-@keyframes m-tuft { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(10deg); } }
-@keyframes m-wave { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-24deg); } 50% { transform: rotate(6deg); } 75% { transform: rotate(-18deg); } }
-@keyframes m-hop { 0%, 100% { transform: translateY(0) scale(1.06, .94); } 20% { transform: translateY(0) scale(1, 1); } 50% { transform: translateY(-9px) scale(.96, 1.05); } 80% { transform: translateY(0) scale(1, 1); } }
-@keyframes m-shake-l { to { transform: rotate(12deg); } }
-@keyframes m-shake-r { to { transform: rotate(-12deg); } }
-@keyframes m-sway { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(4deg); } }
-@keyframes m-ponder { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(-10deg) translateY(-1px); } }
-@keyframes m-float { 50% { transform: translateY(-4px); opacity: .55; } }
-@keyframes m-snore { 0%, 100% { transform: scale(.4); opacity: .4; } 50% { transform: scale(1.25); opacity: 1; } }
-@keyframes m-twinkle { from { opacity: .4; transform: scale(.8) rotate(0); } to { opacity: 1; transform: scale(1.1) rotate(20deg); } }
-@keyframes m-tear { 0% { transform: translateY(0); opacity: 0; } 20% { opacity: 1; } 100% { transform: translateY(6px); opacity: 0; } }
-@keyframes m-shine { 0%, 80%, 100% { filter: brightness(1); } 90% { filter: brightness(1.35); } }
+.mascot .m-inner img { display: block; width: 100%; height: 100%; object-fit: contain; -webkit-user-drag: none; transform: scale(1.18); transform-origin: 50% 94%; }
+.mascot-mini { display: block; flex-shrink: 0; object-fit: contain; }
 
 /* 반응 (react) */
 .mascot .m-inner.r-love { animation: r-love .65s cubic-bezier(.3, .7, .4, 1.2); }
@@ -978,8 +938,8 @@ button.gloss-card:hover { border-color: color-mix(in srgb, var(--accent) 50%, va
 }
 @keyframes r-party {
   0% { transform: none; } 12% { transform: scale(1.12, .86); }
-  45% { transform: translateY(-30%) rotate(200deg) scale(.95); } 70% { transform: translateY(0) rotate(360deg) scale(1.12, .88); }
-  85% { transform: rotate(360deg) scale(.96, 1.04); } 100% { transform: rotate(360deg); }
+  45% { transform: perspective(600px) translateY(-26%) rotateY(200deg) scale(.96, 1.04); } 70% { transform: perspective(600px) translateY(0) rotateY(360deg) scale(1.12, .88); }
+  85% { transform: scale(.96, 1.04); } 100% { transform: none; }
 }
 @keyframes r-grow {
   0%, 100% { transform: none; filter: none; } 15% { transform: scale(.9, 1.06); }
@@ -1019,7 +979,7 @@ button.gloss-card:hover { border-color: color-mix(in srgb, var(--accent) 50%, va
 .result-mascot { display: flex; justify-content: center; margin-bottom: 8px; }
 .empty .mascot { margin: 0 auto 6px; }
 .fb-row { display: flex; align-items: center; gap: 10px; }
-.fb-row .mascot { margin: -14px 0 -6px; }
+.fb-row .mascot { margin: -18px 2px -8px -4px; }
 @media (max-width: 420px) { .hero-mascot { width: 84px; height: 84px; } .hero-mascot .mascot { width: 78px !important; height: 78px !important; } }
 
 /* 공부 알림 카드 */
@@ -1042,7 +1002,7 @@ button.gloss-card:hover { border-color: color-mix(in srgb, var(--accent) 50%, va
 .pet-steps li.locked { opacity: .7; }
 .pet-lock { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; background: var(--surface-3); font-size: 1.4rem; font-weight: 800; color: var(--muted); }
 .pet-chip {
-  display: inline-flex; align-items: center; gap: 7px; margin-top: 10px; padding: 4px 12px 4px 6px; border-radius: 999px;
+  display: inline-flex; align-items: center; gap: 7px; margin: 10px 0 12px; padding: 4px 12px 4px 6px; border-radius: 999px;
   background: rgba(255, 255, 255, .18); color: inherit; text-decoration: none; font-size: .82rem; font-weight: 700;
 }
 .pet-chip small { font-weight: 600; opacity: .85; }
@@ -1052,5 +1012,5 @@ button.gloss-card:hover { border-color: color-mix(in srgb, var(--accent) 50%, va
 .grow-note span { font-size: .9rem; }
 .pet-line { margin-top: 6px; }
 @keyframes pop-in { from { opacity: 0; transform: scale(.85); } to { opacity: 1; transform: none; } }
-@media (max-width: 420px) { .pet-steps .mascot { width: 44px !important; height: 44px !important; } .pet-lock { width: 44px; height: 44px; } .pet-chip small { display: none; } }
-.pet-chip .mascot { margin: -4px 0 -2px; }
+@media (max-width: 420px) { .pet-steps .mascot-mini { width: 46px; height: 46px; } .pet-lock { width: 44px; height: 44px; } .pet-chip small { display: none; } }
+.pet-chip .mascot-mini { margin: -2px 0; }

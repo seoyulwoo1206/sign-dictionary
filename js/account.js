@@ -72,6 +72,7 @@ export function errorMessage(e) {
   if (type === 'user_invalid_token') return '재설정 링크가 만료됐거나 이미 사용했어요. 비밀번호 찾기를 다시 해 주세요.';
   if (type === 'project_invalid_host' || (type === 'general_argument_invalid' && /url/i.test(e.message))) return '이 주소에서는 비밀번호 재설정을 쓸 수 없어요.';
   if (type === 'user_unauthorized' || e?.code === 401) return '로그인이 풀렸어요. 다시 로그인해 주세요.';
+  if (type === 'project_paused') return '로그인 서버가 잠시 쉬고 있어요. 학습 기록은 이 기기에 그대로 저장돼요.'; // docs/appwrite-설정.md 의 "일시정지"
   if (e?.code === 403) return '계정 저장소에 접근할 수 없어요. (Appwrite 권한 설정 확인 필요)';
   if (e instanceof TypeError || /fetch|network/i.test(e?.message || '')) return '인터넷 연결을 확인해 주세요.';
   return e?.message || '알 수 없는 오류가 났어요.';
