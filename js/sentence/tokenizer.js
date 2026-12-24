@@ -100,7 +100,7 @@ function lastJongIn(str, jongs) {
 }
 
 // 어절이 의문사인지
-function isWhWord(eojeol) {
+export function isWhWord(eojeol) {
   if (WH_EXCEPT.has(eojeol)) return false;
   if (WH_PREFIX.some((w) => eojeol.startsWith(w))) return true;
   if (WH_SINGLE.includes(eojeol)) return true;

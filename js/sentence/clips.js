@@ -65,7 +65,7 @@ export async function sentenceClip(tokens, { transition = 8, pause = 6 } = {}) {
 export function tokenLabel(token) {
   if (token.entry) return token.entry.word;
   if (token.type === 'fingerspell') return token.text;
-  return token.text || token.surface || '?';
+  return token.missing || token.text || token.surface || '?';
 }
 
 export const TYPE_LABELS = {
@@ -74,7 +74,10 @@ export const TYPE_LABELS = {
   synonym: '비슷한 말',
   rule: '활용형',
   split: '쪼갬',
+  ask: '뜻 고르기',
+  negation: '부정',
+  number: '숫자',
   fingerspell: '지문자',
   marker: '완료 표시',
-  none: '못 찾음',
+  none: '사전에 없음',
 };

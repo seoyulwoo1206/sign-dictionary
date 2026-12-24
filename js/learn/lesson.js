@@ -2,7 +2,10 @@
 import { h, clear, shuffle, playSound, errorView } from '../ui.js';
 import { loadCurriculum, loadWords, preloadSigns } from '../data.js';
 import { createViewerBlock } from '../viewer/widget.js';
-import { runExercise, answerBar, makeScope, pickOptions } from './exercises.js';
+import { runExercise, answerBar, makeScope } from './exercises.js';
+import { pickOptions, sentenceQuiz } from './quiz-rules.js';
+import { loadEvidence, evidenceBox } from '../evidence.js';
+import { orderPrint } from '../signcheck/rules.js';
 import { completeLesson, currentStreak, getState } from './progress.js';
 import { isUnlocked, lessonAfter } from './path.js';
 import { gloss } from '../sentence/glosser.js';
@@ -13,7 +16,7 @@ import { mascot, resultMascot } from '../mascot.js';
 const WORD_TYPES = ['sign2word', 'word2sign', 'type'];
 
 export async function render(root, ctx) {
-  const [c, words] = await Promise.all([loadCurriculum(), loadWords()]);
+  const [c, words, evidence] = await Promise.all([loadCurriculum(), loadWords(), loadEvidence()]);
   const lesson = c.lessonById.get(ctx.params.id);
   if (!lesson) { root.append(errorView('레슨을 찾을 수 없어요.')); return; }
   if (!isUnlocked(c, lesson)) {
@@ -30,8 +33,8 @@ export async function render(root, ctx) {
     // 지난 레슨에서 배운 단어를 보기 후보로 우선
     const learnedPool = c.lessons.slice(0, lesson.order + 1).flatMap((l) => l.words || []).map((w) => words.byWord.get(w)).filter(Boolean);
     lessonWords.forEach((entry) => {
-      steps.push({ kind: 'learn', mode: 'watch', entry });
-      steps.push({ kind: 'learn', mode: 'follow', entry });
+      steps.push({ kind: 'learn', mode: 'watch', entry, evidence });
+      steps.push({ kind: 'learn', mode: 'follow', entry, evidence });
     });
     const types = shuffle(lessonWords.map((_, i) => WORD_TYPES[i % WORD_TYPES.length]));
     lessonWords.forEach((entry, i) => {
@@ -48,12 +51,13 @@ export async function render(root, ctx) {
     const pastWords = c.lessons.slice(0, lesson.order).flatMap((l) => l.words || []);
     for (const sentence of lesson.sentences) {
       const g = gloss(sentence, index);
-      const tokens = g.tokens.filter((t) => t.type !== 'none');
-      steps.push({ kind: 'sentence', sentence, tokens, notes: g.notes });
+      const tokens = g.tokens.filter((t) => t.entry || t.type === 'fingerspell');
       const labels = tokens.map(tokenLabel);
+      const checked = evidence.results.sentences[sentence];
+      const orderChecked = checked?.status === 'checked' && checked.print === await orderPrint(labels);
+      steps.push({ kind: 'sentence', sentence, tokens, notes: g.notes, orderChecked, evidence });
       const distractors = shuffle(pastWords.filter((w) => !labels.includes(w))).slice(0, 2);
-      quiz.push({ type: 'orderSign', sentence, tokens, distractors: distractors.slice(0, 1) });
-      quiz.push({ type: 'orderKo', sentence, tokens, distractors });
+      quiz.push(...sentenceQuiz(sentence, tokens, distractors, orderChecked));
     }
     // 동작 미리 불러오기
     const paths = steps.flatMap((s) => s.tokens.flatMap((t) => (t.entry ? entrySignPaths(t.entry) : (t.jamo || []).map(jamoSignPath))));
@@ -92,7 +96,7 @@ export async function render(root, ctx) {
     } else if (step.kind === 'sentence') {
       await sentenceStep(body, step, ctx, answer);
     } else {
-      const r = await runExercise(body, step.ex, { ctx, list: words.list }, answer);
+      const r = await runExercise(body, step.ex, { ctx, list: words.list, evidence }, answer);
       if (!r) return;
       if (!r.correct) {
         mistakes++;
@@ -109,7 +113,8 @@ export async function render(root, ctx) {
   void retry;
 
   // ---------- 완료 ----------
-  const perfect = mistakes === 0;
+  const graded = quiz.length > 0; // '단어 이어 보기'만 한 레슨은 맞고 틀림이 없다
+  const perfect = graded && mistakes === 0;
   const xpBefore = getState().xp;
   const res = completeLesson(lesson.id, { perfect, words: lessonWords.map((w) => w.word) });
   playSound('complete');
@@ -121,7 +126,8 @@ export async function render(root, ctx) {
       h('div.result-mascot', pet.el),
       h('h1', '레슨 완료!'),
       h('p.xp-earned', `+${res.xp} XP`),
-      perfect ? h('p', '실수 없이 끝냈어요! 수달이가 신났어요. 보너스 +5 XP') : h('p.muted', `틀린 문제 ${mistakes}개 — 복습에서 다시 만나요.`),
+      !graded ? h('p.muted', '단어를 이어서 봤어요. 순서는 아직 농인에게 확인받지 않아서 점수를 매기지 않아요.')
+        : perfect ? h('p', '실수 없이 끝냈어요! 수달이가 신났어요. 보너스 +5 XP') : h('p.muted', `틀린 문제 ${mistakes}개 — 복습에서 다시 만나요.`),
       res.streakUp ? h('p', `🔥 스트릭 ${currentStreak()}일!`) : null,
       res.newWords ? h('p.muted', `새 단어 ${res.newWords}개가 복습 목록에 들어갔어요.`) : null,
       pet.note,
@@ -136,7 +142,7 @@ export async function render(root, ctx) {
 // 새 단어: 보기(느리게) / 따라 하기(거울 모드)
 async function learnStep(body, step, ctx, answer) {
   const scope = makeScope(ctx);
-  const { entry, mode } = step;
+  const { entry, mode, evidence } = step;
   const follow = mode === 'follow';
   const vb = createViewerBlock(scope, { keyboard: true, mirror: follow, speed: follow ? 1 : 0.5 });
   vb.viewer.setClip(await entryClip(entry));
@@ -157,6 +163,7 @@ async function learnStep(body, step, ctx, answer) {
         follow
           ? h('p.notice.info.small', { style: { marginTop: '12px' } }, '거울처럼 좌우가 뒤집혀 있어요. 화면을 보며 그대로 따라 해 보세요.')
           : h('p.muted.small', { style: { marginTop: '12px' } }, '0.5배 속도로 천천히 재생 중이에요.'),
+        evidenceBox(entry, evidence),
       ),
     ),
   );
@@ -164,7 +171,7 @@ async function learnStep(body, step, ctx, answer) {
   scope.dispose();
 }
 
-// 문장 연습: 이어서 재생하며 단어 순서 익히기
+// 단어 이어 보기: 배운 단어를 이어서 본다. 순서는 한국어 문장 순서라서 정답으로 가르치지 않는다.
 async function sentenceStep(body, step, ctx, answer) {
   const scope = makeScope(ctx);
   const vb = createViewerBlock(scope, { keyboard: true });
@@ -182,15 +189,18 @@ async function sentenceStep(body, step, ctx, answer) {
   body.append(
     h('div.titled-layout.lesson',
       h('div.tl-title',
-        h('span.step-tag', '문장 연습'),
+        h('span.step-tag', step.orderChecked ? '문장 연습' : '단어 이어 보기'),
         h('h1.big-word.quote', `“${step.sentence}”`),
-        h('p.muted', '수어 단어 순서:'),
+        h('p.muted', step.orderChecked ? '농인에게 확인받은 순서:' : '한국어 문장에 나온 순서대로 이은 단어:'),
         h('div.gloss-cards', cards),
       ),
       h('div.tl-viewer', vb.el),
       h('div.tl-body',
         ...(step.notes || []).map((n) => h('p.notice.info.small', n)),
-        h('p.notice.small', { style: { marginTop: '10px' } }, '한국수어는 한국어와 문법이 다른 독립된 언어예요. 여기서는 단어를 이어 표현하는 연습만 해요.'),
+        h('p.notice.small', { style: { marginTop: '10px' } }, step.orderChecked
+          ? '한국수어는 한국어와 문법이 다른 독립된 언어예요.'
+          : '한국수어는 한국어와 문법이 다른 언어예요. 이 순서는 한국어 순서일 뿐이고 수어의 올바른 순서가 아닐 수 있어요. 농인에게 확인받기 전이라 점수를 매기지 않아요.'),
+        ...step.tokens.filter((t) => t.entry).map((t) => h('details.word-evidence', h('summary', tokenLabel(t)), evidenceBox(t.entry, step.evidence))),
       ),
     ),
   );

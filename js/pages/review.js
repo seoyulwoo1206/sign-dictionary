@@ -1,7 +1,9 @@
 // 복습: 간격 반복 (오늘 복습할 단어)
 import { h, clear, shuffle, playSound } from '../ui.js';
 import { loadWords, preloadSigns } from '../data.js';
-import { runExercise, answerBar, pickOptions } from '../learn/exercises.js';
+import { runExercise, answerBar } from '../learn/exercises.js';
+import { pickOptions } from '../learn/quiz-rules.js';
+import { loadEvidence } from '../evidence.js';
 import { dueWords, recordReview, completeReviewSession, currentStreak, getState } from '../learn/progress.js';
 import { INTERVALS } from '../learn/srs.js';
 import { entrySignPaths, hasOwnSign } from '../sentence/clips.js';
@@ -11,7 +13,7 @@ const MAX = 15;
 const TYPES = ['sign2word', 'type', 'word2sign'];
 
 export async function render(root, ctx) {
-  const words = await loadWords();
+  const [words, evidence] = await Promise.all([loadWords(), loadEvidence()]);
   const due = dueWords().map((w) => words.byWord.get(w)).filter(Boolean).slice(0, MAX);
 
   if (!due.length) {
@@ -46,7 +48,7 @@ export async function render(root, ctx) {
   for (let i = 0; i < queue.length; i++) {
     const ex = queue[i];
     clear(body);
-    const r = await runExercise(body, ex, { ctx, list: words.list }, answer);
+    const r = await runExercise(body, ex, { ctx, list: words.list, evidence }, answer);
     if (!r || !ctx.isCurrent()) return;
     // 처음 푼 결과만 간격 반복에 반영
     if (!ex.graded) {

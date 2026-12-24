@@ -3,16 +3,18 @@
 //  - 로그인하면 이 기기의 기록과 계정에 저장된 기록을 합친다 (어느 쪽에서 한 공부도 잃지 않게).
 //  - 그 뒤로 기록이 바뀔 때마다 잠시 기다렸다가 계정에 저장한다.
 //  - 다른 기기에서 공부하고 돌아오면(이 탭을 다시 볼 때) 계정의 기록을 다시 합친다.
-//  - 로그아웃하면 이 기기의 학습 기록을 지운다 (같은 기기를 쓰는 다음 사람에게 보이지 않게). 화면 설정은 남긴다.
+//  - 로그아웃하면 계정에 저장된 것을 확인한 뒤 이 기기의 학습 기록을 지운다 (같은 기기를 쓰는 다음 사람에게 보이지 않게).
+//    확인하지 못하면 지우지 않고 로그인도 그대로 둔다. 화면 설정은 늘 남긴다.
 //
 // 저장 위치: Appwrite TablesDB  signdict / progress  의 행 하나 (행 ID = 사용자 ID, 열 progressJson)
 // 권한: 표는 "로그인한 사용자: 만들기"만, 행은 만든 사람만 읽기·고치기·지우기 (행 단위 보안 켬)
 // Appwrite 라이브러리는 설정이 있을 때만 불러온다.
 import { appwriteConfig as CFG } from './appwrite-config.js';
-import { getState, onChange, replaceState, mergeProgress, resetProgress } from './learn/progress.js';
+import { getState, storedState, onChange, replaceState, mergeProgress, resetProgress } from './learn/progress.js';
 
 const SDK = 'https://cdn.jsdelivr.net/npm/appwrite@29.2.0/+esm';
 const SAVE_DELAY = 1500; // ms: 기록이 바뀐 뒤 이만큼 조용하면 저장
+const SIGN_OUT_WAIT = 4000; // ms: 로그아웃할 때 저장을 기다리는 시간
 export const MIN_PASSWORD = 8;
 
 export const accountEnabled = !!(CFG && CFG.projectId);
@@ -27,6 +29,7 @@ let rowExists = false;
 let pulling = false;
 let timer = null;
 let uploading = null;
+let confirming = null; // 로그아웃 전에 저장을 확인하는 중
 let started = false;
 const listeners = new Set();
 
@@ -98,6 +101,7 @@ const rowRef = () => ({ databaseId: CFG.databaseId, tableId: CFG.tableId, rowId:
 // 계정의 기록을 가져와 이 기기의 기록과 합친다
 async function pull() {
   if (!user || pulling) return;
+  const me = user; // 기다리는 사이 로그아웃하면 늦게 온 답은 버린다
   pulling = true;
   setStatus('syncing');
   try {
@@ -105,6 +109,7 @@ async function pull() {
     let merged = getState();
     try {
       const row = await aw.tables.getRow(rowRef());
+      if (user !== me) { pulling = false; return; }
       rowExists = true;
       lastUploaded = row.progressJson || '';
       if (row.progressJson) merged = mergeProgress(getState(), JSON.parse(row.progressJson));
@@ -120,7 +125,7 @@ async function pull() {
   } catch (e) {
     pulling = false;
     console.error(e);
-    setStatus('error', errorMessage(e));
+    if (user === me) setStatus('error', errorMessage(e));
   }
 }
 
@@ -130,29 +135,36 @@ function scheduleUpload() {
   timer = setTimeout(() => { timer = null; upload(); }, SAVE_DELAY);
 }
 
+function writeRow(text) {
+  const data = { progressJson: text };
+  if (rowExists) return aw.tables.updateRow({ ...rowRef(), data });
+  const { Permission, Role } = aw.sdk;
+  const mine = Role.user(user.$id);
+  return aw.tables.createRow({
+    ...rowRef(), data,
+    permissions: [Permission.read(mine), Permission.update(mine), Permission.delete(mine)],
+  });
+}
+
 async function upload() {
   if (!user) return;
+  const me = user;
   if (uploading) await uploading.catch(() => {});
+  if (user !== me) return;
   const text = JSON.stringify(getState());
   if (text === lastUploaded) { lastSaved = lastSaved || new Date(); setStatus('saved'); return; }
   setStatus('syncing');
-  const { Permission, Role } = aw.sdk;
-  const mine = Role.user(user.$id);
-  uploading = rowExists
-    ? aw.tables.updateRow({ ...rowRef(), data: { progressJson: text } })
-    : aw.tables.createRow({
-      ...rowRef(),
-      data: { progressJson: text },
-      permissions: [Permission.read(mine), Permission.update(mine), Permission.delete(mine)],
-    });
+  uploading = writeRow(text);
   try {
     await uploading;
+    if (user !== me) return;
     rowExists = true;
     lastUploaded = text;
     lastSaved = new Date();
     setStatus('saved');
   } catch (e) {
     console.error(e);
+    if (user !== me) return;
     if (e?.code === 409) rowExists = true; // 다른 기기가 먼저 만들었으면 다음엔 고친다
     if (e?.code === 404) rowExists = false;
     setStatus('error', errorMessage(e));
@@ -222,18 +234,84 @@ export async function signUp(email, password, name = '') {
   await signIn(email, password);
 }
 
-export async function signOut() {
-  if (!aw || !user) return;
+// 이 기기의 기록이 모두 계정에 들어 있는지 서버에서 직접 확인한다. 빠진 것이 있으면 합쳐서 저장한다.
+// 확인하지 못하면 오류를 던진다.
+async function confirmSaved() {
+  const me = user;
+  const gone = () => { if (user !== me) throw new Error('이미 로그아웃했어요.'); };
+  if (uploading) await uploading.catch(() => {});
+  for (let i = 0; i < 3; i++) {
+    gone();
+    let saved = '';
+    try {
+      saved = (await aw.tables.getRow(rowRef())).progressJson || '';
+      rowExists = true;
+    } catch (e) {
+      if (e?.code !== 404) throw e;
+      rowExists = false;
+    }
+    gone();
+    // 이 탭 + 다른 탭이 이 기기에 남긴 것 + 계정. 화면 설정과 목표는 이 기기에서 고른 것을 남긴다.
+    const here = getState();
+    const { settings, goal } = here;
+    let all = mergeProgress(here, storedState());
+    if (saved) all = mergeProgress(all, JSON.parse(saved));
+    replaceState({ ...all, settings, goal });
+    const text = JSON.stringify(getState());
+    if (text === saved) { lastUploaded = text; lastSaved = new Date(); return; }
+    await writeRow(text);
+    // 다음 바퀴에서 서버의 기록을 다시 읽어 정말 저장됐는지 본다
+  }
+  throw new Error('계정에 저장됐는지 확인하지 못했어요.');
+}
+
+const within = (promise, ms) => new Promise((resolve, reject) => {
+  const t = setTimeout(() => resolve('slow'), ms);
+  promise.then((v) => { clearTimeout(t); resolve(v); }, (e) => { clearTimeout(t); reject(e); });
+});
+
+// 로그아웃. 계정에 저장된 것을 확인했을 때만 이 기기의 기록을 지운다.
+//  저장을 확인하지 못함 → { ok: false, reason: 'slow' | 'error', message }  아무것도 지우지 않고 로그인도 그대로
+//  로그아웃함          → { ok: true, saved, sessionClosed }  sessionClosed=false: 서버에 닿지 못해 로그인이 남아 있을 수 있음
+//  discard: 저장을 확인하지 않고 지운다 (사용자가 '그래도 지우기'를 골랐을 때만)
+export async function signOut({ discard = false } = {}) {
+  if (!aw || !user) return { ok: true, saved: true, sessionClosed: true };
+  if (!discard) {
+    const me = user;
+    setStatus('syncing');
+    // 앞서 시작한 확인이 아직 안 끝났으면 새로 보내지 않고 이어서 기다린다
+    confirming ||= confirmSaved().finally(() => { confirming = null; });
+    try {
+      if (await within(confirming, SIGN_OUT_WAIT) === 'slow') {
+        confirming?.catch(() => {});
+        const message = '저장이 오래 걸리고 있어요.';
+        if (user === me) setStatus('error', message);
+        return { ok: false, reason: 'slow', message };
+      }
+    } catch (e) {
+      console.error(e);
+      const message = errorMessage(e);
+      if (user === me) setStatus('error', message);
+      return { ok: false, reason: 'error', message };
+    }
+  }
+  if (!user) return { ok: true, saved: true, sessionClosed: true }; // 기다리는 사이 '그래도 지우기'로 나감
   clearTimeout(timer);
   timer = null;
-  // 마지막 기록까지 저장하고 나간다 (인터넷이 끊겨 있으면 오래 기다리지 않는다)
-  await Promise.race([upload(), new Promise((r) => setTimeout(r, 4000))]);
-  try { await aw.account.deleteSession({ sessionId: 'current' }); } catch (e) { console.warn(e); }
-  user = null;
+  user = null; // 먼저 비워야 지운 뒤의 빈 기록이 계정에 저장되지 않는다
   lastUploaded = '';
+  lastSaved = null;
   rowExists = false;
   resetProgress({ keepSettings: true });
-  setStatus('signed-out');
+  let sessionClosed = false;
+  try {
+    sessionClosed = await within(aw.account.deleteSession({ sessionId: 'current' }), SIGN_OUT_WAIT) !== 'slow';
+  } catch (e) {
+    console.warn(e);
+    sessionClosed = e?.code === 401; // 이미 로그인이 풀려 있음
+  }
+  if (!user) setStatus('signed-out');
+  return { ok: true, saved: !discard, sessionClosed };
 }
 
 // ---------- 비밀번호 찾기 ----------

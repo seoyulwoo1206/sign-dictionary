@@ -81,8 +81,8 @@ export function playSound(kind) {
 
 export function verifiedBadge(entry) {
   return entry.verified
-    ? h('span.badge.ok', { title: '농인 또는 수어 통역사 검수 완료' }, '✓ 검수 완료')
-    : h('span.badge.warn', { title: '아직 검수 전인 데이터입니다' }, '학습 참고용');
+    ? h('span.badge.ok', { title: '농인 두 명 이상이 맞다고 확인한 동작' }, '✓ 검수됨')
+    : h('span.badge.warn', { title: '아직 농인에게 확인받지 않은 동작' }, '검수 전');
 }
 
 export function levelDots(level) {

@@ -128,6 +128,66 @@ function loginForm(err) {
   return form;
 }
 
+// 로그아웃한 뒤의 안내: 실제로 저장됐는지, 로그인이 서버에서도 끝났는지에 맞게
+function signedOut(r) {
+  applyTheme();
+  const text = (r.saved ? '기록이 계정에 저장된 것을 확인하고 로그아웃했어요.' : '저장 안 된 기록을 이 기기에서 지웠어요.')
+    + (r.sessionClosed ? '' : ' 서버에 연결하지 못해서 이 브라우저에 로그인이 남아 있을 수 있어요. 연결되면 다시 로그아웃해 주세요.');
+  toast(text, { duration: r.saved && r.sessionClosed ? 2600 : 9000 });
+}
+
+// 저장을 확인하지 못했을 때: 기다리기 / 파일로 내보내기 / 그래도 지우기. 고르기 전에는 아무것도 지우지 않는다.
+const RETRY = 5000; // ms
+function unsavedDialog(reason) {
+  const state = h('p.small', { role: 'status' }, reason);
+  const wait = h('button.btn.primary', { type: 'button' }, '기다리기');
+  const save = h('button.btn', { type: 'button' }, '파일로 내보내기');
+  const drop = h('button.btn.ghost.danger-text', { type: 'button' }, '그래도 지우기');
+  const close = h('button.link-btn', { type: 'button', onclick: () => box.close() }, '로그아웃하지 않고 닫기');
+  const box = h('dialog.card.unsaved-dialog', { 'aria-labelledby': 'unsaved-title' },
+    h('div.stack',
+      h('h2#unsaved-title', '아직 저장 안 된 기록이 있어요'),
+      h('p', '이 기기의 학습 기록이 계정에 저장됐는지 확인하지 못했어요. 기록은 이 기기에 그대로 있고, 아직 로그아웃하지 않았어요.'),
+      state,
+      h('div.row', wait, save, drop),
+      close,
+    ));
+  box.addEventListener('close', () => box.remove());
+  const finish = (r) => { box.close(); signedOut(r); };
+
+  wait.addEventListener('click', async () => {
+    wait.disabled = true;
+    wait.textContent = '기다리는 중…';
+    while (box.isConnected) {
+      state.textContent = '저장되면 자동으로 로그아웃해요. 이 창을 닫으면 로그아웃하지 않아요.';
+      const r = await signOut();
+      if (r.ok) { if (box.isConnected) finish(r); return; }
+      if (!box.isConnected) return;
+      state.textContent = `아직 저장하지 못했어요. ${r.message} 잠시 뒤 다시 해 볼게요.`;
+      await new Promise((done) => setTimeout(done, RETRY));
+    }
+  });
+  save.addEventListener('click', () => {
+    downloadProgress();
+    state.textContent = '파일로 내보냈어요. 내려받은 파일이 있는지 확인한 뒤 지워 주세요. 나중에 "진도 가져오기"로 되살릴 수 있어요.';
+  });
+  drop.addEventListener('click', async () => {
+    if (!confirm('계정에 저장 안 된 기록은 되돌릴 수 없어요. 이 기기에서 지우고 로그아웃할까요?')) return;
+    for (const b of [wait, save, drop, close]) b.disabled = true;
+    finish(await signOut({ discard: true }));
+  });
+  document.body.append(box);
+  box.showModal();
+}
+
+function downloadProgress() {
+  const blob = new Blob([exportJSON()], { type: 'application/json' });
+  const a = h('a', { href: URL.createObjectURL(blob), download: `수어사전-진도-${dateKey()}.json` });
+  document.body.append(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+
 function accountCard() {
   const a = accountInfo();
   if (!a.enabled) return null;
@@ -146,15 +206,15 @@ function accountCard() {
   const u = a.user;
   const out = h('button.btn.ghost', { type: 'button' }, '로그아웃');
   out.addEventListener('click', async () => {
-    if (!confirm('로그아웃할까요? 기록은 계정에 저장돼 있고, 이 기기에서는 지워져요.')) return;
+    if (!confirm('로그아웃할까요? 학습 기록이 계정에 저장됐는지 먼저 확인하고, 확인되면 이 기기에서 지워요.')) return;
     out.disabled = true;
-    try {
-      await signOut();
-      applyTheme();
-      toast('로그아웃했어요.');
-    } catch (e) {
-      toast('로그아웃하지 못했어요: ' + (e.message || e));
+    out.textContent = '저장 확인 중…';
+    const r = await signOut();
+    if (r.ok) signedOut(r);
+    else {
       out.disabled = false;
+      out.textContent = '로그아웃';
+      unsavedDialog(r.message);
     }
   });
   return h('section.card.account-card',
@@ -299,20 +359,16 @@ function build(root, c, redraw, mine) {
 
     h('section.card',
       h('h2', '진도 저장'),
-      h('p.muted.small', accountInfo().user
+      h('p.muted.small', accountInfo().user && accountInfo().status === 'error'
+        ? '지금은 계정에 저장하지 못하고 있어요. 진도는 이 기기에 남아 있어요. 걱정되면 파일로 내보내 두세요.'
+        : accountInfo().user
         ? '로그인돼 있어서 진도가 계정에 자동으로 저장돼요. 파일로도 따로 내보내 둘 수 있어요.'
         : '진도는 이 브라우저에만 저장돼요. 기기를 바꾸거나 캐시를 지우기 전에 파일로 내보내 두세요.' + (accountInfo().enabled ? ' 로그인하면 계정에 자동으로 저장돼요.' : '')),
       !storageOK ? h('p.notice.small', '지금은 브라우저 저장소를 쓸 수 없어서 메모리에만 저장되고 있어요.') : null,
       h('div.file-actions',
         h('button.btn', {
           type: 'button',
-          onclick: () => {
-            const blob = new Blob([exportJSON()], { type: 'application/json' });
-            const a = h('a', { href: URL.createObjectURL(blob), download: `수어사전-진도-${dateKey()}.json` });
-            document.body.append(a);
-            a.click();
-            setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
-          },
+          onclick: downloadProgress,
         }, '⬇ 진도 내보내기'),
         h('button.btn', { type: 'button', onclick: () => fileInput.click() }, '⬆ 진도 가져오기'),
         fileInput,

@@ -1,7 +1,8 @@
 // 문장 → 수어 단어 나열(글로스) — 순수 로직 (DOM 사용 안 함)
 // 순서: 정확 일치 → 활용형(forms) → 비슷한 말(synonyms) → 어미 규칙 → 가장 긴 일치로 쪼개기 → 지문자
-import { tokenize, stripParticle, detectFeatures, normalize, isAllHangul } from './tokenizer.js';
+import { splitEojeol, stripParticle, detectFeatures, normalize, isAllHangul, isWhWord } from './tokenizer.js';
 import { decompose, splitSyllable, composeSyllable } from './fingerspell.js';
+import { sensesOf, HADA_SENSE, negationAt, endsWithJi, numberAt, looksInflected, needsInterpreter } from './cautions.js';
 
 const MAX_CANDIDATES = 5;
 
@@ -22,6 +23,8 @@ const DIRECT_ENDINGS = [
 // '-아/-어' 꼴 뒤에 붙는 것 ('' = 반말 종결)
 const AEO_SUFFIXES = ['서요', '야지', '요', '서', '도', '야', '라', ''];
 // 어미 규칙을 어간(조사 뗀 것)에 적용해도 되는 조사 — 용언 뒤에도 붙는 것만
+// 조사 '요'가 붙은 대명사처럼 보이지만 용언인 말 (열이 나요)
+const NOT_PRONOUN = new Set(['나요']);
 const VERB_OK_PARTICLES = new Set(['', '요', '도', '만', '는', '야']);
 
 // 문자열의 마지막 음절을 바꾼다
@@ -76,7 +79,7 @@ export function stemCandidates(surface) {
       if (s.jong !== 0) continue;
       const prev = rest ? splitSyllable(rest[rest.length - 1]) : null;
       if (s.cho === C_O && (s.jung === V_A || s.jung === V_EO || s.jung === V_YEO) && rest) {
-        push(rest, 'stem'); // 먹어 → 먹, 좋아 → 좋, 하여 → 하
+        push(rest, 'closed'); // 먹어 → 먹, 좋아 → 좋, 하여 → 하 (감아 → 감: 받침을 더 떼면 안 된다)
         continue;
       }
       const withVowel = (jung) => rest + composeSyllable(s.cho, jung, 0);
@@ -109,12 +112,12 @@ export function stemCandidates(surface) {
       continue;
     }
 
-    // mode === 'stem': 어간일 수도 있고, 선어말어미(았/었/겠/시)가 남아 있을 수도 있다
+    // mode === 'stem' | 'closed': 어간일 수도 있고, 선어말어미(았/었/겠/시)가 남아 있을 수도 있다
     addResult(str);
     if (s.jong === J_SS) push(rest + composeSyllable(s.cho, s.jung, 0), 'aeo'); // 먹었 → 먹어, 갔 → 가, 했 → 해
     if ((lastCh === '겠' || lastCh === '시') && rest) push(rest, 'stem'); // 가겠 → 가, 가시 → 가
-    if ((lastCh === '을' || lastCh === '은' || lastCh === '으' || lastCh === '음') && rest) push(rest, 'stem'); // 먹을 → 먹, 먹으 → 먹
-    if (s.jong === J_N || s.jong === J_L || s.jong === J_M) push(rest + composeSyllable(s.cho, s.jung, 0), 'stem'); // 간 → 가, 갈 → 가
+    if (mode === 'stem' && (lastCh === '을' || lastCh === '은' || lastCh === '으' || lastCh === '음') && rest) push(rest, 'stem'); // 먹을 → 먹, 먹으 → 먹
+    if (mode === 'stem' && (s.jong === J_N || s.jong === J_L || s.jong === J_M)) push(rest + composeSyllable(s.cho, s.jung, 0), 'stem'); // 간 → 가, 갈 → 가
     if (lastCh === '우' && rest) {
       // ㅂ 불규칙: 반가우 → 반갑
       const r = replaceLast(rest, (p) => (p.jong === 0 ? { ...p, jong: J_B } : null));
@@ -213,6 +216,7 @@ function ruleLookup(text, index) {
 
 // 어절 하나를 통째로 찾기 (쪼개기·지문자 제외). → { entry, type, text } 또는 null
 function lookupWhole(surface, index) {
+  if (NOT_PRONOUN.has(surface)) return null;
   let hit = directLookup(surface, index);
   if (hit) return { ...hit, text: surface };
   const { stem, particle } = stripParticle(surface, index.known);
@@ -252,7 +256,8 @@ function splitLongest(text, index, depth = 0) {
     if (!hit || !pieceAllowed(head, hit)) continue;
     const tail = text.slice(len);
     const whole = lookupWhole(tail, index);
-    if (whole && (tail.length >= 2 || pieceAllowed(tail, whole))) {
+    // 어미 규칙으로 찾은 뒷조각은 세 글자부터 (강아지 → 강 + 알다 처럼 엉뚱하게 쪼개지 않게)
+    if (whole && (whole.type !== 'rule' || tail.length >= 3) && (tail.length >= 2 || pieceAllowed(tail, whole))) {
       return [{ text: head, entry: hit.entry }, { text: whole.text, entry: whole.entry }];
     }
     const more = splitLongest(tail, index, depth + 1);
@@ -298,37 +303,103 @@ function isLightVerbHada(surface) {
   return isAllHangul(surface) && stemCandidates(surface).includes('하');
 }
 
+// 용언(동사·형용사)인지
+const isVerb = (entry) => /동사|형용사/.test(entry?.pos || '');
+
+// 질문 표정 안내. 근거: 국립국어원 「한국수어 문법」(2021) 173~176쪽 (docs/문장-수어-조사.md)
+const QUESTION_NOTES = {
+  yesno: '네/아니요로 답하는 질문이에요. 눈썹을 올리고 눈을 크게 떠요. 턱을 몸 쪽으로 살짝 당기는 경우가 많아요.',
+  wh: '무엇·어디처럼 묻는 질문이에요. 눈썹을 올리고 눈을 크게 떠요.',
+};
+const QUESTION_SOURCE = ' (국립국어원 「한국수어 문법」, 2021. 아바타는 이 표정을 보여 주지 않아요.)';
+
 // 문장 → 글로스
+// 토큰 type: exact·form·synonym·rule·split(사전 단어) / fingerspell(지문자) / marker(끝)
+//   ask(뜻이 여럿 → senses 에서 고르기) / negation(부정) / number(숫자, kind) / none(사전에 없음, missing=뜻)
+//   뒤의 네 가지는 entry 가 없고 재생되지 않는다. 화면이 재생하기 전에 알려 준다.
 export function gloss(sentence, index, { addCompletion = false } = {}) {
   const { isQuestion, isPast } = detectFeatures(sentence);
   const tokens = [];
   const notes = [];
+  const words = splitEojeol(sentence);
+  const strip = (w) => stripParticle(w, index.known).stem;
+  const known = (w) => index.known.has(w);
   const make = (surface, text, entry, type, extra = {}) => ({
     surface, text, entry, type, candidates: findCandidates(text, entry, index), ...extra,
   });
+  // 뜻이 여럿인 말이면 정하지 않고 묻는다
+  const found = (surface, hit, type = hit.type) => {
+    if (hit.type === 'rule' && HADA_SENSE[hit.entry.word]) return make(surface, surface, null, 'none', { missing: HADA_SENSE[hit.entry.word] });
+    const senses = sensesOf(hit, index);
+    return senses ? make(surface, hit.text, null, 'ask', { senses }) : make(surface, hit.text, hit.entry, type);
+  };
 
-  for (const tk of tokenize(sentence, index.known)) {
-    const { surface, stem } = tk;
+  let isNegative = false;
+  let particle = ''; // 앞 어절의 조사
+  for (let i = 0; i < words.length; i++) {
+    const surface = words[i];
+    const tk = stripParticle(surface, index.known);
+    const { stem } = tk;
+    const prev = tokens[tokens.length - 1];
+    const prevParticle = particle;
+    particle = tk.particle;
+
+    // 부정: 안 · 못 · -지 않다 · -지 마세요 · 안 돼요
+    const before = i > 0 && endsWithJi(words[i - 1]) && lookupWhole(words[i - 1], index);
+    const neg = negationAt(words, i, {
+      verbBefore: i > 0 && endsWithJi(words[i - 1]) && (!before || isVerb(before.entry)),
+      resolves: (w) => isVerb(ruleLookup(w, index)?.entry || directLookup(w, index)?.entry),
+      known,
+    });
+    if (neg?.split) { words.splice(i, 1, ...neg.split); i--; particle = prevParticle; continue; }
+    if (neg) {
+      isNegative = true;
+      const text = words.slice(i, i + neg.size).join(' ');
+      tokens.push(make(text, text, null, 'negation', { candidates: [] }));
+      i += neg.size - 1;
+      continue;
+    }
+
+    // 숫자 · 시각 · 날짜
+    const num = numberAt(words, i, strip, known);
+    if (num) {
+      const text = words.slice(i, i + num.size).join(' ');
+      tokens.push(make(text, text, null, 'number', { kind: num.kind, candidates: [] }));
+      i += num.size - 1;
+      continue;
+    }
 
     // '공부를 했어요'처럼 명사 뒤에 '하다'가 따로 온 경우: 앞 낱말과 합친다
     // (사전에 '하다'가 있어도, 앞 명사에 'X하다' 표제어가 있으면 합치는 쪽을 먼저 본다)
-    const prev = tokens[tokens.length - 1];
-    if (prev && prev.entry && prev.type !== 'split' && isLightVerbHada(surface)) {
+    if (prev && (prev.entry || prev.type === 'ask') && prev.type !== 'split' && isLightVerbHada(surface)) {
       const joined = directLookup(prev.text + '하다', index);
-      const prevIsHada = /하다$|합니다$/.test(prev.entry.word);
+      const prevIsHada = /하다$|합니다$/.test(prev.entry?.word || '');
+      const whole = prev.surface + ' ' + surface;
+      if (HADA_SENSE[prev.text]) {
+        tokens[tokens.length - 1] = make(whole, whole, null, 'none', { missing: HADA_SENSE[prev.text] });
+        continue;
+      }
       if (joined || prevIsHada) {
         const entry = joined ? joined.entry : prev.entry;
-        const text = prev.text + ' ' + surface;
-        tokens[tokens.length - 1] = make(prev.surface + ' ' + surface, text, entry, 'rule');
-        tokens[tokens.length - 1].candidates = findCandidates(prev.text, entry, index);
+        tokens[tokens.length - 1] = make(whole, prev.text + ' ' + surface, entry, 'rule', { candidates: findCandidates(prev.text, entry, index) });
+        continue;
+      }
+    }
+    // '배가 고파요' = 배고프다: 떼어 쓴 말이 사전에 한 단어로 있으면 합친다
+    if (prev && (prevParticle === '이' || prevParticle === '가') && isAllHangul(surface)) {
+      const joined = lemmaCandidates(surface).map((l) => index.exact.get(prev.text + l)).find(isVerb);
+      if (joined) {
+        tokens[tokens.length - 1] = make(prev.surface + ' ' + surface, joined.word, joined, 'rule');
         continue;
       }
     }
 
     // 1~4) 통째로 찾기
-    const whole = lookupWhole(surface, index);
+    const whole = surface === '해요' ? directLookup('하다', index) : lookupWhole(surface, index); // '해요'는 하늘의 해가 아니다
     if (whole) {
-      tokens.push(make(surface, whole.text, whole.entry, whole.type));
+      whole.text ??= surface;
+      if (/^못하/.test(whole.entry.word)) isNegative = true;
+      tokens.push(found(surface, whole));
       continue;
     }
 
@@ -336,7 +407,13 @@ export function gloss(sentence, index, { addCompletion = false } = {}) {
     const pieces = (isAllHangul(surface) && splitLongest(surface, index))
       || (stem !== surface && isAllHangul(stem) && splitLongest(stem, index));
     if (pieces) {
-      for (const p of pieces) tokens.push(make(surface, p.text, p.entry, 'split'));
+      for (const p of pieces) tokens.push(found(surface, { ...p, type: 'exact' }, 'split'));
+      continue;
+    }
+
+    // 활용한 말인데 사전에 없음: 조각을 지문자로 풀지 않고 없다고 알려 준다
+    if (looksInflected(surface, tk.particle, words[i + 1]) || (endsWithJi(surface) && /^(않|못|마|말)/.test(words[i + 1] || ''))) {
+      tokens.push(make(surface, surface, null, 'none'));
       continue;
     }
 
@@ -346,7 +423,7 @@ export function gloss(sentence, index, { addCompletion = false } = {}) {
     if (jamo.length) {
       tokens.push(make(surface, target, null, 'fingerspell', { jamo }));
     } else {
-      // 숫자·영문 등은 표현할 수 없다 — 빼지 않고 '못 찾음'으로 남긴다
+      // 영문 등은 표현할 수 없다 — 빼지 않고 '사전에 없음'으로 남긴다
       tokens.push(make(surface, stem || surface, null, 'none'));
     }
   }
@@ -363,14 +440,14 @@ export function gloss(sentence, index, { addCompletion = false } = {}) {
   }
 
   // 안내 문구
-  if (isQuestion) notes.push('의문문입니다. 눈썹을 올리고 고개를 약간 앞으로 내밀어 의문을 표시하세요.');
+  const questionType = !isQuestion ? null : splitEojeol(sentence).some(isWhWord) ? 'wh' : 'yesno';
+  if (questionType) notes.push(QUESTION_NOTES[questionType] + QUESTION_SOURCE);
   if (isPast) {
     if (completionAdded) notes.push('과거 표현이 감지되어 문장 끝에 "끝(완료)" 수어를 붙였습니다.');
     else if (completion && !addCompletion) notes.push('과거 표현이 감지되었습니다. 옵션을 켜면 문장 끝에 "끝(완료)" 수어를 붙일 수 있습니다.');
     else notes.push('과거 표현이 감지되었습니다.');
   }
   if (tokens.some((t) => t.type === 'fingerspell')) notes.push('사전에 없는 낱말은 지문자(자모)로 표현했습니다.');
-  if (tokens.some((t) => t.type === 'none')) notes.push('숫자·영문 등 표현할 수 없는 낱말이 있습니다. 카드를 눌러 다른 낱말로 바꾸거나 삭제하세요.');
 
-  return { tokens, isPast, isQuestion, notes };
+  return { tokens, isPast, isQuestion, questionType, isNegative, needsInterpreter: needsInterpreter(sentence, strip), notes };
 }

@@ -36,6 +36,13 @@ export function loadReview() {
   return reviewPromise;
 }
 
+// 농인 검수 결과 (tools/apply-reviews.mjs 가 만든다). 없거나 실패하면 '아직 아무도 확인하지 않음'
+let resultsPromise = null;
+export function loadResults() {
+  resultsPromise ||= fetchJSON('review-results.json').catch(() => ({ words: {}, sentences: {} }));
+  return resultsPromise;
+}
+
 // 동작의 근거: recorded(직접 녹화) | dict(사전 설명 기반) | guess(사전 항목 없이 추정) | placeholder(임시) | missing(없음, 지문자)
 export function signKind(entry) {
   if (!entry?.sign) return 'missing';

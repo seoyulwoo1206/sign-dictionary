@@ -13,6 +13,7 @@ const routes = [
   { pattern: /^\/word\/([^/]+)$/, nav: 'dict', load: () => import('./pages/word.js'), keys: ['word'] },
   { pattern: /^\/sentence$/, nav: 'sentence', load: () => import('./sentence/sentence-page.js') },
   { pattern: /^\/profile$/, nav: 'profile', load: () => import('./pages/profile.js') },
+  { pattern: /^\/signcheck$/, load: () => import('./signcheck/page.js') }, // 농인 검수 (메뉴에는 없고 주소로만 연다)
   { pattern: /^\/reset-password$/, nav: 'profile', load: () => import('./pages/reset-password.js') },
 ];
 

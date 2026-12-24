@@ -2,12 +2,15 @@
 //  sign2word : 동작 보고 단어 고르기 (4지선다)
 //  word2sign : 단어 보고 동작 고르기 (작은 뷰어 4개)
 //  type      : 동작 보고 단어 직접 입력
+//  (아래 둘은 농인에게 순서를 확인받은 문장에만 쓴다)
 //  orderSign : 문장 동작 보고 단어 카드 순서 맞추기
 //  orderKo   : 한국어 문장 보고 수어 단어 카드 순서대로 배열하기
 import { h, clear, shuffle, playSound } from '../ui.js';
 import { mascot, react, preloadMascot } from '../mascot.js';
 import { createViewerBlock } from '../viewer/widget.js';
-import { sentenceClip, tokenLabel, entryClip, hasOwnSign } from '../sentence/clips.js';
+import { sentenceClip, tokenLabel, entryClip } from '../sentence/clips.js';
+import { evidenceBadges, evidenceBox } from '../evidence.js';
+import { checkTyped } from './quiz-rules.js';
 
 // 화면 하나 동안만 살아 있는 정리 목록
 export function makeScope(parent) {
@@ -18,20 +21,6 @@ export function makeScope(parent) {
   };
   parent?.onCleanup(scope.dispose);
   return scope;
-}
-
-// 보기 고르기: 같은 카테고리 단어를 우선해서 오답 섞기
-export function pickOptions(entry, list, n = 4, pool = null) {
-  const own = hasOwnSign(entry);
-  const others = list.filter((w) => w.word !== entry.word && hasOwnSign(w) === own);
-  const preferred = shuffle((pool || others).filter((w) => w.word !== entry.word && hasOwnSign(w) === own));
-  const sameCat = shuffle(others.filter((w) => w.category === entry.category));
-  const picked = [];
-  for (const w of [...preferred, ...sameCat, ...shuffle(others)]) {
-    if (picked.length >= n - 1) break;
-    if (!picked.includes(w)) picked.push(w);
-  }
-  return shuffle([entry, ...picked]);
 }
 
 // ---------- 아래쪽 확인 바 ----------
@@ -83,7 +72,7 @@ export function answerBar() {
 }
 
 // ---------- 문제 실행 ----------
-// env: { ctx, list }  반환: { correct, answer }
+// env: { ctx, list, evidence }  반환: { correct, answer }
 export async function runExercise(container, ex, env, bar) {
   const scope = makeScope(env.ctx);
   let ui;
@@ -91,6 +80,8 @@ export async function runExercise(container, ex, env, bar) {
   ui = await BUILDERS[ex.type](ex, env, scope, onChange);
   if (!env.ctx.isCurrent()) { scope.dispose(); return null; }
   container.append(ui.el);
+  const status = ex.entry ? h('div.quiz-evidence', evidenceBadges(ex.entry, env.evidence)) : null;
+  if (status) (ui.el.querySelector(':scope > div:nth-child(2)') || container).append(status);
   ui.focus?.();
 
   const onKey = (e) => {
@@ -109,6 +100,7 @@ export async function runExercise(container, ex, env, bar) {
   await bar.waitCheck();
   const result = ui.check();
   ui.reveal(result);
+  status?.replaceChildren(evidenceBox(ex.entry, env.evidence)); // 답을 확인한 뒤에 이유와 사전 영상 링크
   playSound(result.correct ? 'correct' : 'wrong');
   await bar.showResult(
     result.correct,
@@ -217,16 +209,11 @@ const BUILDERS = {
         h('p.muted.small', { style: { marginTop: '8px' } }, `힌트: ${ex.entry.word.length}글자 · ${ex.entry.category}`),
       ),
     );
-    const accept = new Set([ex.entry.word, ...(ex.entry.forms || []), ...(ex.entry.synonyms || [])].map((s) => s.replace(/\s/g, '')));
     return {
       el,
       focus: () => setTimeout(() => input.focus({ preventScroll: true }), 50),
       ready: () => input.value.trim().length > 0,
-      check: () => {
-        const v = input.value.replace(/\s/g, '');
-        const correct = accept.has(v);
-        return { correct, answer: ex.entry.word, detail: correct && v !== ex.entry.word ? `기본형: ${ex.entry.word}` : '' };
-      },
+      check: () => ({ answer: ex.entry.word, ...checkTyped(input.value, ex.entry, env.list) }),
       reveal: (r) => {
         input.disabled = true;
         input.style.borderColor = r.correct ? 'var(--good)' : 'var(--bad)';

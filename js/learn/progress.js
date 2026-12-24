@@ -65,6 +65,11 @@ export function getState() {
   return state;
 }
 
+// 이 기기에 저장돼 있는 기록 (다른 탭에서 공부했으면 이 탭의 기록과 다를 수 있다)
+export function storedState() {
+  return read();
+}
+
 function save() {
   try {
     localStorage.setItem(KEY, JSON.stringify(state));

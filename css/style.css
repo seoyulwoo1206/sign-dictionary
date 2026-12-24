@@ -250,6 +250,8 @@ noscript { display: block; margin: 24px 16px; padding: 16px; border-radius: var(
   font: inherit; font-size: .86rem; color: var(--muted); text-decoration: underline; text-underline-offset: 3px;
 }
 .link-btn:hover { color: var(--accent-ink); }
+.unsaved-dialog { width: min(480px, calc(100vw - 32px)); margin: auto; color: var(--text); }
+.unsaved-dialog::backdrop { background: rgb(0 0 0 / .45); }
 .link-btn:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
 .account-form .pw-hint { font-size: .82rem; font-weight: 500; min-height: 1.2em; }
 .account-form .pw-hint.ok { color: var(--good, #16a34a); }
@@ -1014,3 +1016,23 @@ button.gloss-card:hover { border-color: color-mix(in srgb, var(--accent) 50%, va
 @keyframes pop-in { from { opacity: 0; transform: scale(.85); } to { opacity: 1; transform: none; } }
 @media (max-width: 420px) { .pet-steps .mascot-mini { width: 46px; height: 46px; } .pet-lock { width: 44px; height: 44px; } .pet-chip small { display: none; } }
 .pet-chip .mascot-mini { margin: -2px 0; }
+
+/* 검수 상태 (레슨·복습) */
+.evidence { margin-top: 12px; display: grid; gap: 6px; }
+.evidence p { margin: 0; }
+.evidence-badges { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.quiz-evidence { margin-top: 14px; }
+.word-evidence { margin-top: 8px; }
+.word-evidence summary { cursor: pointer; font-weight: 600; }
+
+/* 문장: 크게 알리는 안내, 뜻 고르기 */
+.big-notice { border-width: 2px; border-color: var(--bad); padding: 16px 18px; margin-bottom: 12px; }
+.big-notice strong { display: block; font-size: 1.25rem; line-height: 1.4; }
+.big-notice p { margin: 6px 0 0; }
+.sense-card, .missing-card { margin-bottom: 12px; }
+.missing-card ul { margin: 0 0 8px; padding-left: 20px; }
+
+/* 농인 검수 화면 */
+.signcheck summary { cursor: pointer; font-weight: 700; padding: 6px 0; }
+.check-verdicts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+.check-verdicts .choice { font-size: 1.05rem; min-height: 60px; }

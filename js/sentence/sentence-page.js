@@ -17,7 +17,8 @@ export async function render(root, ctx) {
   const index = await getGlossIndex();
   let tokens = [];
   let notes = [];
-  let flags = { isPast: false, isQuestion: false };
+  let flags = {};
+  let skipMissing = false; // 빠진 말이 있는 것을 알고도 보기로 했는지
   let mode = 'all';      // all: 이어서 재생 / one: 하나씩
   let current = 0;       // 하나씩 모드의 현재 카드
   let letter = -1;       // 하나씩 모드 지문자 카드: -1 = 글자를 끊어 차례로, k = k번째 글자만
@@ -40,6 +41,8 @@ export async function render(root, ctx) {
   doneToggle.addEventListener('change', () => { addCompletion = doneToggle.checked; if (input.value.trim()) analyze(); });
 
   const result = h('section.stack', { hidden: true });
+  const careBox = h('div');  // 부정문·수어통역 안내 (크게)
+  const gateBox = h('div');  // 재생하기 전에 고르거나 알아야 할 것
   const notesBox = h('div');
   const cardsBox = h('div.gloss-cards', { role: 'list', 'aria-label': '수어 단어 카드' });
   const modeSeg = h('div.seg', { role: 'group', 'aria-label': '재생 방식' });
@@ -48,8 +51,10 @@ export async function render(root, ctx) {
   const block = createViewerBlock(ctx, { keyboard: true });
   block.player.setLoop(false);
 
+  const player = h('div.stack', h('div.mode-row', modeSeg, modeExtra), jamoBox, block.el);
+
   root.append(h('div.stack',
-    h('div.page-head', h('h1', '문장 → 수어'), h('p', '한국어 문장을 수어 단어 순서로 바꿔 이어서 보여 줘요.')),
+    h('div.page-head', h('h1', '문장 → 수어'), h('p', '한국어 문장에 나온 순서대로 수어 단어를 이어서 보여 줘요.')),
     h('section.card.compose', { 'aria-label': '문장 입력' },
       form,
       examples,
@@ -59,14 +64,14 @@ export async function render(root, ctx) {
     result,
   ));
   result.append(
+    careBox,
+    gateBox,
     notesBox,
     h('div',
-      h('div.gloss-head', h('h2', '수어 단어 순서'), h('span.small.muted', '카드를 눌러 바꾸기 · 끌어서 순서 바꾸기')),
+      h('div.gloss-head', h('h2', '이어서 볼 단어 (한국어 순서)'), h('span.small.muted', '카드를 눌러 바꾸기 · 끌어서 순서 바꾸기')),
       cardsBox,
     ),
-    h('div.mode-row', modeSeg, modeExtra),
-    jamoBox,
-    block.el,
+    player,
     h('div.row',
       h('button.btn.small', { type: 'button', onclick: share }, '🔗 공유 링크 복사'),
       h('a.btn.small.ghost', { href: '#/dict' }, '📖 사전에서 찾기'),
@@ -132,7 +137,8 @@ export async function render(root, ctx) {
     const g = gloss(q, index, { addCompletion });
     tokens = g.tokens.map((t) => ({ ...t }));
     notes = g.notes || [];
-    flags = { isPast: g.isPast, isQuestion: g.isQuestion };
+    flags = g;
+    skipMissing = false;
     current = 0;
     letter = -1;
     result.hidden = false;
@@ -143,6 +149,8 @@ export async function render(root, ctx) {
 
   function refresh() {
     letter = -1;
+    drawCare();
+    drawGate();
     drawNotes();
     drawCards();
     drawMode();
@@ -157,8 +165,55 @@ export async function render(root, ctx) {
     if (flags.isPast) tags.push(h('span.badge.info', '과거'));
     if (tags.length) notesBox.append(h('div.row', tags));
     for (const n of notes) notesBox.append(h('p.notice.info.small', { style: { marginTop: '8px' } }, n));
-    const missing = tokens.filter((t) => t.type === 'none');
-    if (missing.length) notesBox.append(h('p.notice.small', { style: { marginTop: '8px' } }, `표현하지 못한 부분: ${missing.map((t) => t.text || t.surface).join(', ')} (숫자·영문은 아직 지원하지 않아요)`));
+  }
+
+  // 부정문, 병원·신고처럼 중요한 말
+  function drawCare() {
+    clear(careBox).append(...[
+      flags.isNegative ? h('div.notice.big-notice', { role: 'alert' }, h('strong', '부정문은 아직 정확히 보여줄 수 없어요'),
+        h('p', '‘안, 못, -지 않다, -지 마세요’ 같은 말은 동작에 들어가지 않아요. 그대로 보면 반대 뜻으로 보일 수 있어요.')) : null,
+      flags.needsInterpreter ? h('div.notice.big-notice', { role: 'alert' }, h('strong', '이 결과에 의존하지 말고 수어통역을 이용하세요'),
+        h('p', '병원, 신고, 약, 알레르기처럼 잘못 전해지면 위험한 말이 있어요. 이 화면은 단어를 이어 보여 줄 뿐이고 정확한 번역이 아니에요.'),
+        h('p', h('b', '손말이음센터 107'), ' (24시간 영상통화·문자 통역) · ', h('b', '긴급할 때 119'), ' (영상통화·문자로도 신고)'),
+        h('p', h('a', { href: 'https://www.gov.kr/portal/service/serviceInfo/SD0000001087', target: '_blank', rel: 'noopener' }, '지역 수어통역센터 안내 (정부24) ↗'))) : null,
+    ].filter(Boolean));
+  }
+
+  // 재생할 수 있는지: 'ask' 뜻을 골라야 함 / 'missing' 빠진 말이 있음 / '' 바로 재생
+  const absent = () => tokens.filter((t) => ['negation', 'number', 'none'].includes(t.type));
+  function gate() {
+    if (tokens.some((t) => t.type === 'ask')) return 'ask';
+    return absent().length && !skipMissing ? 'missing' : '';
+  }
+
+  function drawGate() {
+    clear(gateBox);
+    const state = gate();
+    if (state === 'ask') {
+      tokens.forEach((t, i) => {
+        if (t.type !== 'ask') return;
+        gateBox.append(h('section.card.sense-card', { 'aria-label': `${t.text} 뜻 고르기` },
+          h('h2', `어떤 ‘${t.text}’인가요?`),
+          h('p.small.muted', `“${t.surface}” — 뜻이 여럿인 말이에요. 맞는 뜻을 골라 주세요.`),
+          h('div.chips', t.senses.map((s) => h('button.chip', {
+            type: 'button',
+            onclick: () => {
+              tokens[i] = s.entry
+                ? { ...t, entry: s.entry, text: s.entry.word, type: 'exact' }
+                : { ...t, type: 'none', missing: s.label };
+              refresh();
+            },
+          }, s.label, s.entry ? '' : h('small.muted', ' · 사전에 없음'))))));
+      });
+    } else if (absent().length) {
+      const why = { negation: () => '부정 표현', number: (t) => t.kind, none: () => '사전에 없는 말' };
+      gateBox.append(h('section.card.missing-card',
+        h('h2', '이 말은 동작에서 빠져요'),
+        h('ul', absent().map((t) => h('li', h('b', t.missing || t.surface || t.text), ` — ${why[t.type](t)}`))),
+        h('p.small.muted', '카드를 눌러 다른 단어로 바꿀 수도 있어요.'),
+        state === 'missing' && tokens.some((t) => t.entry || isFingerspellToken(t))
+          ? h('button.btn.primary', { type: 'button', onclick: () => { skipMissing = true; refresh(); } }, '빠진 채로 보기') : null));
+    }
   }
 
   // ---------- 카드 ----------
@@ -202,7 +257,7 @@ export async function render(root, ctx) {
   }
 
   function replace(i, entry, type) {
-    tokens[i] = { ...tokens[i], entry, type, jamo: undefined, candidates: tokens[i].candidates || [] };
+    tokens[i] = { ...tokens[i], entry, type, jamo: undefined, senses: undefined, missing: undefined, candidates: tokens[i].candidates || [] };
     if (entry) tokens[i].text = entry.word;
     refresh();
   }
@@ -220,7 +275,7 @@ export async function render(root, ctx) {
       if (!q) return;
       const r = lookupWord(q, index);
       if (r?.entry) found.append(h('button.chip', { type: 'button', onclick: () => { replace(i, r.entry, r.type === 'exact' ? 'exact' : r.type); close(); } }, `${r.entry.word} (${TYPE_LABELS[r.type] || r.type})`));
-      found.append(h('button.chip', { type: 'button', onclick: () => { tokens[i] = { ...t, entry: null, type: 'fingerspell', text: q, jamo: decompose(q) }; close(); refresh(); } }, `“${q}” 지문자로`));
+      found.append(h('button.chip', { type: 'button', onclick: () => { tokens[i] = { ...t, missing: undefined, entry: null, type: 'fingerspell', text: q, jamo: decompose(q) }; close(); refresh(); } }, `“${q}” 지문자로`));
     });
     const candidates = (t.candidates || []).filter((c) => c && c.word !== t.entry?.word);
     const pop = h('div.popover', { role: 'dialog', 'aria-modal': 'true', 'aria-label': `${tokenLabel(t)} 카드 편집` },
@@ -267,7 +322,9 @@ export async function render(root, ctx) {
 
   async function rebuild() {
     const id = ++buildId;
-    if (!tokens.length) { block.viewer.setClip(null); return; }
+    const blocked = !tokens.length || !!gate();
+    player.hidden = blocked;
+    if (blocked) { seq = null; spellSeq = null; block.viewer.setClip(null); return; }
     if (mode === 'all') {
       const s = await sentenceClip(tokens, { pause });
       if (id !== buildId || !ctx.isCurrent()) return;

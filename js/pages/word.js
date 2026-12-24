@@ -1,6 +1,7 @@
 // 단어 상세: 뷰어 + 뜻 + 동작 설명 + 손모양 + 비수지 신호 + 검수 배지
 import { h, verifiedBadge, levelDots, toast, wordHref, errorView } from '../ui.js';
-import { loadWords, loadReview, signKind } from '../data.js';
+import { loadWords, signKind } from '../data.js';
+import { loadEvidence, splitNote } from '../evidence.js';
 import { entryClip, hasOwnSign } from '../sentence/clips.js';
 import { createViewerBlock } from '../viewer/widget.js';
 import { addToStudy, removeFromStudy, isStudying } from '../learn/progress.js';
@@ -16,7 +17,7 @@ function refCard(ref) {
 }
 
 export async function render(root, ctx) {
-  const [{ list, byWord }, review] = await Promise.all([loadWords(), loadReview()]);
+  const [{ list, byWord }, { review, results }] = await Promise.all([loadWords(), loadEvidence()]);
   const word = ctx.params.word;
   const entry = byWord.get(word) || list.find((w) => w.forms?.includes(word) || w.synonyms?.includes(word));
   if (!entry) {
@@ -96,6 +97,7 @@ export async function render(root, ctx) {
                   ? h('p.notice.small', h('b', '설명 기반 동작'), ' — 국립국어원 한국수어사전의 수형 설명을 보고 만든 동작이에요. 실제 영상과 다를 수 있으니 위 링크의 영상과 꼭 비교해 보세요.')
                   : !entry.verified ? h('p.notice.small', '검수 전 데이터예요. 학습 참고용으로만 써 주세요.') : null,
           review.get(entry.word) ? h('p.notice.small', h('b', '확인 필요'), ' — ', review.get(entry.word)) : null,
+          splitNote(entry, results),
         ),
       ),
     ),

@@ -60,7 +60,7 @@ export async function render(root) {
             h('span.lesson-info',
               h('span.lesson-title', l.title, state ? h('em', state) : null),
               h('span.lesson-words', preview),
-              rec ? h('span.node-stars', { 'aria-hidden': 'true' }, '★'.repeat(rec.stars) + '☆'.repeat(Math.max(0, 3 - rec.stars))) : null,
+              rec && !isSentence ? h('span.node-stars', { 'aria-hidden': 'true' }, '★'.repeat(rec.stars) + '☆'.repeat(Math.max(0, 3 - rec.stars))) : null,
             ),
           ];
           const cls = [rec ? 'done' : '', current ? 'current' : '', unlocked ? '' : 'locked'].join(' ');
